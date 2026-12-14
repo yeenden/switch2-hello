@@ -1,0 +1,10 @@
+build/
+cmake-build-*/
+*.elf
+*.nro
+*.nacp
+*.o
+*.a
+*.so
+compile_commands.json
+.DS_Store
