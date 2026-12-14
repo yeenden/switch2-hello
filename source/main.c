@@ -13,9 +13,10 @@ typedef struct {
     EGLSurface surface;
 } Window;
 
-#define MAX_VERTICES (12 * 35 * 6)
-#define PIXEL_W 0.023f
-#define PIXEL_H 0.045f
+#define MESSAGE "HELLO SWITCH 2!"
+#define MAX_VERTICES ((sizeof(MESSAGE) - 1) * 35 * 6)
+#define PIXEL_W 0.0195f
+#define PIXEL_H 0.035f
 
 static const char *vertex_source =
     "#version 300 es\n"
@@ -24,9 +25,9 @@ static const char *vertex_source =
     "uniform float time;\n"
     "out float rainbow_x;\n"
     "void main() {\n"
-    "  float wave = sin(time * 3.0 + glyph_x * 8.0) * 0.065;\n"
+    "  float wave = sin(glyph_x * 6.2831853 - time * 3.1415927) * 0.14;\n"
     "  gl_Position = vec4(position.x, position.y + wave, 0.0, 1.0);\n"
-    "  rainbow_x = glyph_x;\n"
+    "  rainbow_x = position.x;\n"
     "}\n";
 
 static const char *fragment_source =
@@ -41,7 +42,7 @@ static const char *fragment_source =
     "  return clamp(p - 1.0, 0.0, 1.0);\n"
     "}\n"
     "void main() {\n"
-    "  float hue = fract(rainbow_x * 0.35 + time * 0.12);\n"
+    "  float hue = fract(rainbow_x * 0.58 - time * 0.20);\n"
     "  fragColor = vec4(hsv(hue), 1.0);\n"
     "}\n";
 
@@ -62,7 +63,13 @@ static const unsigned char font[][7] = {
     // D
     {30,17,17,17,17,17,30},
     // !
-    {4,4,4,4,4,0,4}
+    {4,4,4,4,4,0,4},
+    // S, I, T, C, 2
+    {15,16,16,14,1,1,30},
+    {31,4,4,4,4,4,31},
+    {31,4,4,4,4,4,4},
+    {15,16,16,16,16,16,15},
+    {14,17,1,2,4,8,31}
 };
 
 static int glyph_index(char c)
@@ -76,6 +83,11 @@ static int glyph_index(char c)
         case 'R': return 5;
         case 'D': return 6;
         case '!': return 7;
+        case 'S': return 8;
+        case 'I': return 9;
+        case 'T': return 10;
+        case 'C': return 11;
+        case '2': return 12;
         default: return -1;
     }
 }
@@ -110,10 +122,10 @@ static void add_quad(float x, float y, float glyph_x)
 
 static void create_text(void)
 {
-    const char *text = "HELLO WORLD!";
+    const char *text = MESSAGE;
     int length = strlen(text);
 
-    float total_width = length * 6 * PIXEL_W;
+    float total_width = (length * 6 - 1) * PIXEL_W;
     float start_x = -total_width / 2.0f;
     float start_y = 7 * PIXEL_H / 2.0f;
 
@@ -295,14 +307,17 @@ int main(int argc, char *argv[])
 
     glEnableVertexAttribArray(1);
 
-    for (unsigned frame = 0; appletMainLoop(); frame++) {
+    const u64 start = armGetSystemTick();
+    while (appletMainLoop()) {
 
         padUpdate(&pad);
 
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus)
             break;
 
-        float time = (float)frame / 60.0f;
+        // Both effects repeat after 10 seconds. Keep shader time precise.
+        u64 ns = armTicksToNs(armGetSystemTick() - start);
+        float time = (float)(ns % 10000000000ULL) * 1e-9f;
 
         glClearColor(0.025f, 0.015f, 0.055f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
