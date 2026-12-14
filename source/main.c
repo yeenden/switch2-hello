@@ -13,100 +13,31 @@ typedef struct {
     EGLSurface surface;
 } Window;
 
-#include "font.h"
-#define MAX_VERTICES ((sizeof(MESSAGE) - 1) * 35 * 6)
-#define PIXEL_W 0.0195f
-#define PIXEL_H 0.035f
+#include "scene.h"
 
 static const char *vertex_source =
     "#version 300 es\n"
-    "layout(location=0) in vec2 position;\n"
-    "layout(location=1) in float glyph_x;\n"
-    "uniform float time;\n"
-    "out float rainbow_x;\n"
+    "layout(location=0) in vec2 origin;\n"
+    "uniform float size;\n"
+    "out vec2 uv; flat out float rainbow_x;\n"
     "void main() {\n"
-    "  float wave = sin(glyph_x * 6.2831853 - time * 3.1415927) * 0.14;\n"
-    "  gl_Position = vec4(position.x, position.y + wave, 0.0, 1.0);\n"
-    "  rainbow_x = position.x;\n"
+    "  uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
+    "  vec2 p = origin + uv * size;\n"
+    "  gl_Position = vec4(p / vec2(640., -360.) + vec2(-1., 1.), 0., 1.);\n"
+    "  rainbow_x = origin.x / 1068.;\n"
     "}\n";
 
 static const char *fragment_source =
     "#version 300 es\n"
     "precision highp float;\n"
-    "in float rainbow_x;\n"
-    "uniform float time;\n"
+    "in vec2 uv; flat in float rainbow_x;\n"
+    "uniform float time; uniform bool sprite; uniform sampler2D artwork;\n"
     "out vec4 fragColor;\n"
-    "vec3 hsv(float h) {\n"
-    "  vec3 p = abs(fract(h + vec3(0.0, 0.6666667, 0.3333333))"
-    " * 6.0 - 3.0);\n"
-    "  return clamp(p - 1.0, 0.0, 1.0);\n"
-    "}\n"
     "void main() {\n"
-    "  float hue = fract(rainbow_x * 0.58 - time * 0.20);\n"
-    "  fragColor = vec4(hsv(hue), 1.0);\n"
+    "  float h = rainbow_x - time * 0.2;\n"
+    "  vec3 p = abs(fract(h + vec3(0., 0.6666667, 0.3333333)) * 6. - 3.);\n"
+    "  fragColor = sprite ? texture(artwork, uv) : vec4(clamp(p-1., 0., 1.), 1.);\n"
     "}\n";
-
-static float vertices[MAX_VERTICES * 3];
-static int vertex_count = 0;
-
-static void add_vertex(float x, float y, float glyph_x)
-{
-    int i = vertex_count * 3;
-
-    vertices[i] = x;
-    vertices[i + 1] = y;
-    vertices[i + 2] = glyph_x;
-
-    vertex_count++;
-}
-
-static void add_quad(float x, float y, float glyph_x)
-{
-    float w = PIXEL_W * 0.85f;
-    float h = PIXEL_H * 0.85f;
-
-    add_vertex(x,     y,     glyph_x);
-    add_vertex(x + w, y,     glyph_x);
-    add_vertex(x,     y + h, glyph_x);
-
-    add_vertex(x,     y + h, glyph_x);
-    add_vertex(x + w, y,     glyph_x);
-    add_vertex(x + w, y + h, glyph_x);
-}
-
-static void create_text(void)
-{
-    const char *text = MESSAGE;
-    int length = strlen(text);
-
-    float total_width = (length * 6 - 1) * PIXEL_W;
-    float start_x = -total_width / 2.0f;
-    float start_y = 7 * PIXEL_H / 2.0f;
-
-    vertex_count = 0;
-
-    for (int i = 0; i < length; i++) {
-        int glyph = glyph_index(text[i]);
-
-        if (glyph < 0)
-            continue;
-
-        float char_x = start_x + i * 6 * PIXEL_W;
-        float glyph_center = char_x + 2.5f * PIXEL_W;
-
-        for (int row = 0; row < 7; row++) {
-            for (int col = 0; col < 5; col++) {
-
-                if (font[glyph][row] & (1 << (4 - col))) {
-                    float x = char_x + col * PIXEL_W;
-                    float y = start_y - (row + 1) * PIXEL_H;
-
-                    add_quad(x, y, glyph_center);
-                }
-            }
-        }
-    }
-}
 
 static void fail(const char *what)
 {
@@ -235,31 +166,22 @@ int main(int argc, char *argv[])
 
     GLint time_location = glGetUniformLocation(program, "time");
 
-    create_text();
-
-    GLuint vao, vbo;
-
+    GLint size_location = glGetUniformLocation(program, "size");
+    GLint sprite_location = glGetUniformLocation(program, "sprite");
+    GLuint texture, vao, vbo;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, icon);
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
-
     glGenBuffers(1, &vbo);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-
-    glBufferData(GL_ARRAY_BUFFER,
-                 vertex_count * 3 * sizeof(float),
-                 vertices, GL_STATIC_DRAW);
-
-    glVertexAttribPointer(
-        0, 2, GL_FLOAT, GL_FALSE,
-        3 * sizeof(float), (void *)0);
-
-    glEnableVertexAttribArray(0);
-
-    glVertexAttribPointer(
-        1, 1, GL_FLOAT, GL_FALSE,
-        3 * sizeof(float), (void *)(2 * sizeof(float)));
-
-    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 2, GL_INT, GL_FALSE, sizeof(Block), 0);
+    glVertexAttribDivisor(0, 1);
 
     const u64 start = armGetSystemTick();
     while (appletMainLoop()) {
@@ -269,22 +191,27 @@ int main(int argc, char *argv[])
         if (padGetButtonsDown(&pad) & HidNpadButton_Plus)
             break;
 
-        // Both effects repeat after 10 seconds. Keep shader time precise.
-        u64 ns = armTicksToNs(armGetSystemTick() - start);
-        float time = (float)(ns % 10000000000ULL) * 1e-9f;
-
+        const Scene *s = scene_update(armTicksToNs(armGetSystemTick() - start));
         glClearColor(0.025f, 0.015f, 0.055f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
-
         glUseProgram(program);
-        glUniform1f(time_location, time);
+        glUniform1f(time_location, s->time);
+        glUniform1i(sprite_location, 0);
+        glUniform1f(size_location, 10);
+        glBufferData(GL_ARRAY_BUFFER, s->count*sizeof(Block), s->blocks, GL_STREAM_DRAW);
+        glEnableVertexAttribArray(0);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, s->count);
 
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, 0, vertex_count);
+        glDisableVertexAttribArray(0);
+        glVertexAttrib2f(0, s->x, s->y);
+        glUniform1i(sprite_location, 1);
+        glUniform1f(size_location, s->size);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
         eglSwapBuffers(window.display, window.surface);
     }
 
+    glDeleteTextures(1, &texture);
     glDeleteBuffers(1, &vbo);
     glDeleteVertexArrays(1, &vao);
     glDeleteProgram(program);

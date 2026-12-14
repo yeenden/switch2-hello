@@ -28,3 +28,12 @@ cmake --build build
 ```
 
 This produces `build/switch2_hello.nro` for NX2 graphics testing.
+
+## Bouncing icon
+
+Both targets require Python 3 and Pillow on the build host. The build embeds
+`assets/icon-256.png` (256×256 RGB) in the NRO. No runtime asset folder is
+needed. The 128-pixel icon moves automatically and pulses by 5 pixels in either
+direction. Each letter has its own collision rectangle. A struck letter
+scatters, rejoins the wave after 1.55 seconds and becomes solid again once
+clear of the icon. Press Plus to exit.

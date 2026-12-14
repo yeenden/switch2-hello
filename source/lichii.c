@@ -1,8 +1,7 @@
 #include <math.h>
 #include <switch.h>
-#include "font.h"
-
-_Static_assert(sizeof(MESSAGE)-1 <= 17, "Message exceeds framebuffer width");
+#include "scene.h"
+#include <string.h>
 
 static u32 rainbow(float h)
 {
@@ -14,28 +13,28 @@ static u32 rainbow(float h)
     return colors[(int)h % 6];
 }
 
-static void draw(u32 *pixels, u32 pitch, float t)
+static void draw(u32 *pixels, u32 pitch, const Scene *s)
 {
-    for (int y=0; y<720; y++)
-        for (int x=0; x<1280; x++)
+    for (int y = 0; y < HEIGHT; y++)
+        for (int x = 0; x < WIDTH; x++)
             pixels[y*pitch+x] = RGBA8_MAXALPHA(6,4,14);
 
-    const int length = sizeof(MESSAGE)-1;
-    for (int i=0; i<length; i++) {
-        int g = glyph_index(MESSAGE[i]);
-        if (g < 0) continue;
-        int left = (1280-(6*length-1)*12)/2 + i*72;
-        int top = 318 - (int)(50*sinf((left+30-640)*0.009817477f-t*3.14159265f));
-        for (int col=0; col<5; col++) {
-            int x = left + col*12;
-            u32 color = rainbow(x/1068.0f-t*0.2f);
-            for (int row=0; row<7; row++) {
-                if (!(font[g][row] & (16>>col))) continue;
-                for (int y=0; y<10; y++)
-                    for (int dx=0; dx<10; dx++)
-                        pixels[(top+row*12+y)*pitch+x+dx] = color;
-            }
-        }
+    for (int i = 0; i < s->count; ++i) {
+        Block b = s->blocks[i];
+        u32 color = rainbow(b.x/1068.0f-s->time*0.2f);
+        for (int y = 0; y < 10; y++)
+            for (int x = 0; x < 10; x++)
+                pixels[(b.y+y)*pitch+b.x+x] = color;
+    }
+
+    int column[ICON_SIZE + ICON_PULSE];
+    for (int x = 0; x < s->size; x++)
+        column[x] = (x*256+128)/s->size;
+    for (int y = 0; y < s->size; y++) {
+        u32 *dst = pixels + (s->y+y)*pitch + s->x;
+        const unsigned char *row = icon + column[y]*256*4;
+        for (int x = 0; x < s->size; x++)
+            memcpy(dst+x, row+4*column[x], 4);
     }
 }
 
@@ -59,7 +58,7 @@ int main(void)
         u32 *pixels = framebufferBegin(&fb,&stride);
         if (!pixels) break;
         u64 ns = armTicksToNs(armGetSystemTick()-start);
-        draw(pixels,stride/4,(ns%10000000000ULL)*1e-9f);
+        draw(pixels,stride/4,scene_update(ns));
         framebufferEnd(&fb);
     }
     framebufferClose(&fb);
